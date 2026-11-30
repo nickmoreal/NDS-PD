@@ -177,8 +177,10 @@ class CatalogFetcher:
         sem = asyncio.Semaphore(max_concurrency)
         use_pool = bool(self.proxy_list and not self.proxy)
         active_proxies = list(self.proxy_list) if use_pool else []
+        proxy_contexts = {}
+        ctx_lock = asyncio.Lock()
         max_attempts = 4 if use_pool else 3
-        nav_timeout_ms = (18000 if use_pool else self.timeout * 1000)
+        nav_timeout_ms = (22000 if use_pool else self.timeout * 1000)
 
         async with async_playwright() as p:
             launch_args = [
@@ -226,6 +228,24 @@ class CatalogFetcher:
                 """)
                 await shared_context.route("**/*", route_handler)
 
+            async def get_proxy_context(px: str):
+                async with ctx_lock:
+                    if px not in proxy_contexts:
+                        c = await browser.new_context(
+                            user_agent=random.choice(DEFAULT_USER_AGENTS),
+                            locale="en-US",
+                            timezone_id="America/New_York",
+                            viewport={"width": 1920, "height": 1080},
+                            proxy={"server": px}
+                        )
+                        await c.add_init_script("""
+                            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+                            window.chrome = { runtime: {} };
+                        """)
+                        await c.route("**/*", route_handler)
+                        proxy_contexts[px] = c
+                    return proxy_contexts[px]
+
             async def worker(u: str, index: int):
                 if index < max_concurrency:
                     await asyncio.sleep(index * 0.35)
@@ -234,32 +254,20 @@ class CatalogFetcher:
                     async with sem:
                         await asyncio.sleep(random.uniform(0.1, 0.35))
                         ctx = shared_context
-                        own_ctx = None
+                        px = None
                         page = None
                         try:
                             if use_pool:
                                 pool = active_proxies if active_proxies else self.proxy_list
-                                px = pool[(index + (attempt - 1) * max_concurrency) % len(pool)]
-                                own_ctx = await browser.new_context(
-                                    user_agent=random.choice(DEFAULT_USER_AGENTS),
-                                    locale="en-US",
-                                    timezone_id="America/New_York",
-                                    viewport={"width": 1920, "height": 1080},
-                                    proxy={"server": px}
-                                )
-                                await own_ctx.add_init_script("""
-                                    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-                                    window.chrome = { runtime: {} };
-                                """)
-                                await own_ctx.route("**/*", route_handler)
-                                ctx = own_ctx
+                                px = pool[(index + (attempt - 1)) % len(pool)]
+                                ctx = await get_proxy_context(px)
 
                             page = await ctx.new_page()
                             await page.goto(u, wait_until="commit", timeout=nav_timeout_ms)
                             try:
                                 await page.wait_for_function(
                                     "() => window.__INITIAL_CONFIG__ !== undefined",
-                                    timeout=8000
+                                    timeout=12000 if use_pool else 8000
                                 )
                             except Exception:
                                 await page.wait_for_timeout(3000)
@@ -274,8 +282,10 @@ class CatalogFetcher:
                             )
 
                             if is_challenge:
+                                if use_pool and px in active_proxies and len(active_proxies) > 2:
+                                    active_proxies.remove(px)
                                 logger.warning(f"Challenge/incomplete on {u} (attempt {attempt}). Retrying...")
-                                await asyncio.sleep(0.6 if use_pool else 1.5 * attempt)
+                                await asyncio.sleep(0.5 if use_pool else 1.5 * attempt)
                                 continue
 
                             if on_item_done:
@@ -283,7 +293,7 @@ class CatalogFetcher:
 
                             return (u, content)
                         except Exception as e:
-                            if use_pool and px in active_proxies and len(active_proxies) > 3:
+                            if use_pool and px in active_proxies and len(active_proxies) > 2:
                                 active_proxies.remove(px)
                             logger.error(f"Error fetching {u} (attempt {attempt}): {e}")
                             await asyncio.sleep(0.4 if use_pool else 1.0)
@@ -291,11 +301,6 @@ class CatalogFetcher:
                             if page:
                                 try:
                                     await page.close()
-                                except Exception:
-                                    pass
-                            if own_ctx:
-                                try:
-                                    await own_ctx.close()
                                 except Exception:
                                     pass
 
@@ -306,6 +311,11 @@ class CatalogFetcher:
             tasks = [worker(url, idx) for idx, url in enumerate(urls)]
             results = await asyncio.gather(*tasks)
 
+            for c in proxy_contexts.values():
+                try:
+                    await c.close()
+                except Exception:
+                    pass
             if shared_context:
                 await shared_context.close()
             await browser.close()
