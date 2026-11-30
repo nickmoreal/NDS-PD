@@ -9,6 +9,7 @@ from api import CatalogExtractor
 from exporter import IncrementalExporter
 from progress import ScraperProgressBar
 from session_tracker import SessionTracker
+from proxy_pool import fetch_residential_proxies
 from models import ProductDetail
 
 # Ensure UTF-8 output on Windows consoles
@@ -70,7 +71,13 @@ def main():
 
     input_file = os.getenv("INPUT_FILE", "input_urls.txt")
     max_concurrency = int(os.getenv("CONCURRENCY", "4"))
-    proxy = os.getenv("PROXY", None)
+    proxy = os.getenv("PROXY", None) or None
+    auto_proxy = os.getenv("AUTO_PROXY", "false").lower() in ("true", "1", "yes")
+    proxy_list = []
+    if auto_proxy and not proxy:
+        print("🌐 Fetching fresh residential proxy pool...")
+        proxy_list = fetch_residential_proxies(limit=30)
+        print(f"🌐 Loaded {len(proxy_list)} non-hosting US/CA proxies.")
 
     if not os.path.exists(input_file):
         print(f"⚠️  Input file '{input_file}' not found. Creating a template for you...")
@@ -123,7 +130,7 @@ def main():
             pbar.on_item_completed(url, product_title=None, is_success=False, details=f"Failed ({err_msg})")
             tracker.log_error(url, err_msg)
 
-    extractor = CatalogExtractor(proxy=proxy, use_browser=True)
+    extractor = CatalogExtractor(proxy=proxy, proxy_list=proxy_list, use_browser=True)
 
     try:
         extractor.extract_batch(

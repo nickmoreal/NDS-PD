@@ -15,8 +15,14 @@ class CatalogExtractor:
     and all SKU variants with concurrent batch processing.
     """
 
-    def __init__(self, proxy: Optional[str] = None, use_browser: bool = True, timeout: int = 35):
-        self.fetcher = CatalogFetcher(proxy=proxy, use_browser=use_browser, timeout=timeout)
+    def __init__(
+        self,
+        proxy: Optional[str] = None,
+        proxy_list: Optional[List[str]] = None,
+        use_browser: bool = True,
+        timeout: int = 35,
+    ):
+        self.fetcher = CatalogFetcher(proxy=proxy, proxy_list=proxy_list, use_browser=use_browser, timeout=timeout)
         self.parser = CatalogParser()
         self.exporter = CatalogExporter()
 

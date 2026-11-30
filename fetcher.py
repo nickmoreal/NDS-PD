@@ -31,15 +31,18 @@ BLOCKED_DOMAINS = (
 class CatalogFetcher:
     """
     High-speed, stealth browser fetcher for e-commerce product pages.
-    Features:
-      - Context-level asset & tracker blocking (images, CSS, fonts, analytics)
-      - Fast commit-based navigation with dynamic hydration detection
-      - Initial-wave staggered concurrency (no linear delay bottleneck)
-      - Automatic challenge detection and retry mechanism
+    Supports direct mode, single proxy, or automatic rotating proxy pool.
     """
 
-    def __init__(self, proxy: Optional[str] = None, use_browser: bool = True, timeout: int = 35):
+    def __init__(
+        self,
+        proxy: Optional[str] = None,
+        proxy_list: Optional[List[str]] = None,
+        use_browser: bool = True,
+        timeout: int = 35,
+    ):
         self.proxy = proxy
+        self.proxy_list = proxy_list or []
         self.use_browser = use_browser
         self.timeout = timeout
         self._sync_playwright = None
@@ -55,6 +58,7 @@ class CatalogFetcher:
         except ImportError:
             raise RuntimeError("Playwright is required. Install: pip install playwright && playwright install chromium")
 
+        chosen_proxy = self.proxy or (self.proxy_list[0] if self.proxy_list else None)
         self._sync_playwright = sync_playwright().start()
         launch_args = [
             "--disable-blink-features=AutomationControlled",
@@ -67,7 +71,7 @@ class CatalogFetcher:
         self._sync_browser = self._sync_playwright.chromium.launch(
             headless=True,
             args=launch_args,
-            proxy={"server": self.proxy} if self.proxy else None
+            proxy={"server": chosen_proxy} if chosen_proxy else None
         )
         self._sync_context = self._sync_browser.new_context(
             user_agent=random.choice(DEFAULT_USER_AGENTS),
@@ -171,6 +175,9 @@ class CatalogFetcher:
         from playwright.async_api import async_playwright
 
         sem = asyncio.Semaphore(max_concurrency)
+        use_pool = bool(self.proxy_list and not self.proxy)
+        max_attempts = 4 if use_pool else 3
+        nav_timeout_ms = (20000 if use_pool else self.timeout * 1000)
 
         async with async_playwright() as p:
             launch_args = [
@@ -180,23 +187,19 @@ class CatalogFetcher:
                 "--disable-dev-shm-usage",
                 "--blink-settings=imagesEnabled=false",
             ]
+            if use_pool:
+                launch_proxy = {"server": "per-context"}
+            elif self.proxy:
+                launch_proxy = {"server": self.proxy}
+            else:
+                launch_proxy = None
+
             browser = await p.chromium.launch(
                 headless=True,
                 args=launch_args,
-                proxy={"server": self.proxy} if self.proxy else None
+                proxy=launch_proxy
             )
-            context = await browser.new_context(
-                user_agent=random.choice(DEFAULT_USER_AGENTS),
-                locale="en-US",
-                timezone_id="America/New_York",
-                viewport={"width": 1920, "height": 1080}
-            )
-            await context.add_init_script("""
-                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-                window.chrome = { runtime: {} };
-            """)
 
-            # Attach route blocking once at context level for speed
             async def route_handler(route):
                 req = route.request
                 if req.resource_type in BLOCKED_RESOURCE_TYPES:
@@ -208,24 +211,53 @@ class CatalogFetcher:
                     return
                 await route.continue_()
 
-            await context.route("**/*", route_handler)
+            shared_context = None
+            if not use_pool:
+                shared_context = await browser.new_context(
+                    user_agent=random.choice(DEFAULT_USER_AGENTS),
+                    locale="en-US",
+                    timezone_id="America/New_York",
+                    viewport={"width": 1920, "height": 1080}
+                )
+                await shared_context.add_init_script("""
+                    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+                    window.chrome = { runtime: {} };
+                """)
+                await shared_context.route("**/*", route_handler)
 
             async def worker(u: str, index: int):
-                # Only stagger the initial wave so later URLs don't wait linearly
                 if index < max_concurrency:
                     await asyncio.sleep(index * 0.35)
 
-                for attempt in range(1, 4):
+                for attempt in range(1, max_attempts + 1):
                     async with sem:
                         await asyncio.sleep(random.uniform(0.1, 0.35))
-                        page = await context.new_page()
-
+                        ctx = shared_context
+                        own_ctx = None
+                        page = None
                         try:
-                            await page.goto(u, wait_until="commit", timeout=self.timeout * 1000)
+                            if use_pool:
+                                px = self.proxy_list[(index + (attempt - 1) * max_concurrency) % len(self.proxy_list)]
+                                own_ctx = await browser.new_context(
+                                    user_agent=random.choice(DEFAULT_USER_AGENTS),
+                                    locale="en-US",
+                                    timezone_id="America/New_York",
+                                    viewport={"width": 1920, "height": 1080},
+                                    proxy={"server": px}
+                                )
+                                await own_ctx.add_init_script("""
+                                    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+                                    window.chrome = { runtime: {} };
+                                """)
+                                await own_ctx.route("**/*", route_handler)
+                                ctx = own_ctx
+
+                            page = await ctx.new_page()
+                            await page.goto(u, wait_until="commit", timeout=nav_timeout_ms)
                             try:
                                 await page.wait_for_function(
                                     "() => window.__INITIAL_CONFIG__ !== undefined",
-                                    timeout=7000
+                                    timeout=8000
                                 )
                             except Exception:
                                 await page.wait_for_timeout(3000)
@@ -236,11 +268,12 @@ class CatalogFetcher:
                             is_challenge = (
                                 any(kw in page_title for kw in BOT_KEYWORDS)
                                 or any(kw in content[:2000].lower() for kw in BOT_KEYWORDS)
+                                or "__INITIAL_CONFIG__" not in content
                             )
 
                             if is_challenge:
-                                logger.warning(f"Challenge on {u} (attempt {attempt}). Retrying...")
-                                await asyncio.sleep(1.5 * attempt)
+                                logger.warning(f"Challenge/incomplete on {u} (attempt {attempt}). Retrying...")
+                                await asyncio.sleep(0.8 if use_pool else 1.5 * attempt)
                                 continue
 
                             if on_item_done:
@@ -249,9 +282,18 @@ class CatalogFetcher:
                             return (u, content)
                         except Exception as e:
                             logger.error(f"Error fetching {u} (attempt {attempt}): {e}")
-                            await asyncio.sleep(1.0)
+                            await asyncio.sleep(0.5 if use_pool else 1.0)
                         finally:
-                            await page.close()
+                            if page:
+                                try:
+                                    await page.close()
+                                except Exception:
+                                    pass
+                            if own_ctx:
+                                try:
+                                    await own_ctx.close()
+                                except Exception:
+                                    pass
 
                 if on_item_done:
                     on_item_done(u, None, "Challenge or network timeout")
@@ -260,7 +302,8 @@ class CatalogFetcher:
             tasks = [worker(url, idx) for idx, url in enumerate(urls)]
             results = await asyncio.gather(*tasks)
 
-            await context.close()
+            if shared_context:
+                await shared_context.close()
             await browser.close()
 
         return results
