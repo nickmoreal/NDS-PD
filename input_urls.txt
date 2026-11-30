@@ -2,3 +2,24 @@
 # Paste your product URLs below (one per line).
 # Lines starting with '#' are ignored as comments.
 # ==============================================================================
+
+https://www.nordstrom.com/s/naira-pleated-maxi-dress/7754323
+https://www.nordstrom.com/s/strato-tech-t-shirt/4806427
+https://www.nordstrom.com/s/nike-tech-windrunner-zip-hoodie/9321335
+https://www.nordstrom.com/s/strato-tech-t-shirt/4806427?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=444447RMVH
+https://www.nordstrom.com/s/nike-m-nk-solo-bb-bungee-pnt-c/8753768?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=444445VTVE
+https://www.nordstrom.com/s/vuori-strato-tech-hoodie/7570925?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=4444447ZYA
+https://www.nordstrom.com/s/vuori-kore-shorts/4806426?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=444447RMSN
+https://www.nordstrom.com/s/vuori-ponto-performance-half-zip/8156080?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=4444443AV3
+https://www.nordstrom.com/s/advantage-dri-fit-long-sleeve-performance-t-shirt/9060095?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=4444459CMW
+https://www.nordstrom.com/s/travismathew-heater-pro-quarter-zip-pullover/8467469?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=44444H6M8Y
+https://www.nordstrom.com/s/zella-dynamic-t-shirt/8852937?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=4444452AHD
+https://www.nordstrom.com/s/tech-merino-classic-fit-long-sleeve-base-layer/8130237?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=444444ZZ6F
+https://www.nordstrom.com/s/rhone-founders-golf-quarter-zip/8112005?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=44444GUNPJ
+https://www.nordstrom.com/s/vuori-sunday-performance-shorts/7448298?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=44444A2ACF
+https://www.nordstrom.com/s/vuori-tuvalu-tee/5266084?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=44444G3LGF
+https://www.nordstrom.com/s/vuori-ponto-performance-half-zip/8156080?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=4444443AV3
+https://www.nordstrom.com/s/vuori-banks-session-shorts/8872602?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=44444535TA
+https://www.nordstrom.com/s/rhone-reign-performance-t-shirt/5027456?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=44444F3PHV
+https://www.nordstrom.com/s/vuori-meta-32-inch-athletic-slim-pants/5501905?origin=category-personalizedsort&breadcrumb=Home%2FMen%2FClothing%2FActivewear&color=444448HSMY
+
