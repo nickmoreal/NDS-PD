@@ -3,6 +3,13 @@ name: Run CatalogPulse Extractor
 on:
   workflow_dispatch:
     inputs:
+      runner_os:
+        description: "Runner OS"
+        type: choice
+        options:
+          - windows-latest
+          - ubuntu-latest
+        default: windows-latest
       concurrency:
         description: "Parallel workers (default: 4)"
         required: false
@@ -14,7 +21,7 @@ on:
 
 jobs:
   extract:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.inputs.runner_os || 'windows-latest' }}
     timeout-minutes: 30
 
     steps:
@@ -33,9 +40,11 @@ jobs:
           pip install -r requirements.txt
 
       - name: Install Playwright Chromium
-        run: |
-          playwright install chromium
-          playwright install-deps chromium
+        run: playwright install chromium
+
+      - name: Install Linux Chromium system deps
+        if: runner.os == 'Linux'
+        run: playwright install-deps chromium
 
       - name: Prepare input_urls.txt (if provided in workflow input)
         shell: bash
@@ -51,8 +60,8 @@ jobs:
       - name: Run CatalogPulse Extractor
         env:
           CONCURRENCY: ${{ github.event.inputs.concurrency || '4' }}
-        run: |
-          python run.py
+          PROXY: ${{ secrets.PROXY }}
+        run: python run.py
 
       - name: Upload Output & Logs Artifact
         if: always()
