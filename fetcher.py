@@ -176,8 +176,9 @@ class CatalogFetcher:
 
         sem = asyncio.Semaphore(max_concurrency)
         use_pool = bool(self.proxy_list and not self.proxy)
+        active_proxies = list(self.proxy_list) if use_pool else []
         max_attempts = 4 if use_pool else 3
-        nav_timeout_ms = (20000 if use_pool else self.timeout * 1000)
+        nav_timeout_ms = (18000 if use_pool else self.timeout * 1000)
 
         async with async_playwright() as p:
             launch_args = [
@@ -237,7 +238,8 @@ class CatalogFetcher:
                         page = None
                         try:
                             if use_pool:
-                                px = self.proxy_list[(index + (attempt - 1) * max_concurrency) % len(self.proxy_list)]
+                                pool = active_proxies if active_proxies else self.proxy_list
+                                px = pool[(index + (attempt - 1) * max_concurrency) % len(pool)]
                                 own_ctx = await browser.new_context(
                                     user_agent=random.choice(DEFAULT_USER_AGENTS),
                                     locale="en-US",
@@ -273,7 +275,7 @@ class CatalogFetcher:
 
                             if is_challenge:
                                 logger.warning(f"Challenge/incomplete on {u} (attempt {attempt}). Retrying...")
-                                await asyncio.sleep(0.8 if use_pool else 1.5 * attempt)
+                                await asyncio.sleep(0.6 if use_pool else 1.5 * attempt)
                                 continue
 
                             if on_item_done:
@@ -281,8 +283,10 @@ class CatalogFetcher:
 
                             return (u, content)
                         except Exception as e:
+                            if use_pool and px in active_proxies and len(active_proxies) > 3:
+                                active_proxies.remove(px)
                             logger.error(f"Error fetching {u} (attempt {attempt}): {e}")
-                            await asyncio.sleep(0.5 if use_pool else 1.0)
+                            await asyncio.sleep(0.4 if use_pool else 1.0)
                         finally:
                             if page:
                                 try:

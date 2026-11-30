@@ -1,9 +1,10 @@
+import asyncio
 import csv
 import io
 import random
 import logging
 import urllib.request
-from typing import List
+from typing import List, Tuple
 
 logger = logging.getLogger("CatalogProxyPool")
 
@@ -15,12 +16,34 @@ PROXY_SOURCES = [
 ALLOWED_COUNTRIES = {"US", "UNITED STATES", "CA", "CANADA"}
 
 
+async def _check_tcp(proxy_url: str, timeout: float = 2.5) -> bool:
+    """Fast TCP reachability check so dead proxies are dropped before scraping."""
+    try:
+        addr = proxy_url.split("://", 1)[-1]
+        host, port_str = addr.rsplit(":", 1)
+        conn = asyncio.open_connection(host, int(port_str))
+        _, writer = await asyncio.wait_for(conn, timeout=timeout)
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+async def _filter_alive(proxies: List[str]) -> List[str]:
+    checks = await asyncio.gather(*(_check_tcp(px) for px in proxies))
+    return [px for px, ok in zip(proxies, checks) if ok]
+
+
 def fetch_residential_proxies(limit: int = 30) -> List[str]:
     """
-    Fetches fresh, non-hosting US/CA residential proxies from public CSV feeds.
-    Returns a shuffled list of proxy URLs (e.g. socks5://ip:port, http://ip:port).
+    Fetches fresh, non-hosting US/CA residential proxies from public CSV feeds,
+    then runs a fast parallel TCP health-check to keep only live proxies.
     """
-    proxies: List[str] = []
+    raw_proxies: List[str] = []
     seen = set()
 
     for proto, url in PROXY_SOURCES:
@@ -39,9 +62,21 @@ def fetch_residential_proxies(limit: int = 30) -> List[str]:
                     proxy_url = host if "://" in host else f"{proto}://{host}"
                     if proxy_url not in seen:
                         seen.add(proxy_url)
-                        proxies.append(proxy_url)
+                        raw_proxies.append(proxy_url)
         except Exception as e:
             logger.warning(f"Could not fetch proxy source {url}: {e}")
 
-    random.shuffle(proxies)
-    return proxies[:limit]
+    if not raw_proxies:
+        return []
+
+    # Pre-filter dead proxies in ~2.5s
+    try:
+        alive = asyncio.run(_filter_alive(raw_proxies))
+    except Exception:
+        alive = raw_proxies
+
+    if not alive:
+        alive = raw_proxies
+
+    random.shuffle(alive)
+    return alive[:limit]
